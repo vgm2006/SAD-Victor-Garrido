@@ -35,7 +35,7 @@
 **Pregunta de comprobación — ¿Qué habría pasado si hubieras puesto `policy drop` antes de la regla 2?**  
 Si pones `policy drop` antes de añadir la regla de `enp0s3` (y de `established,related` o SSH), cualquier paquete nuevo que no coincida con las reglas ya cargadas en ese momento se descartaría. Si estabas conectado por SSH a través de una interfaz distinta a `enp0s3` o la regla de gestión aún no existía, **perderías el acceso remoto al equipo** y te quedarías bloqueado.
 
-### A.3 Comprobaciones desde cliente
+## A.3 Comprobaciones desde cliente
 
 <img width="790" height="600" alt="image" src="https://github.com/user-attachments/assets/81bb8434-25d8-42e3-b5bb-587cfac80f52" />
 
@@ -50,9 +50,9 @@ Significa que `nmap` no puede determinar si el puerto está abierto o cerrado po
 
 ---
 
-## Parte B · Cortafuegos de paso (cadena `forward`)
+# Parte B · Cortafuegos de paso (cadena `forward`)
 
-### B.1 Tabla de reglas equivalente (`forward`)
+## B.1 Tabla de reglas equivalente (`forward`)
 
 | # | Origen | Destino | Protocolo / puerto | Acción | Motivo |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -61,44 +61,36 @@ Significa que `nmap` no puede determinar si el puerto está abierto o cerrado po
 | 3 | `203.0.113.50` (`cliente`) | `10.0.20.20` (`srv-hmi`) | `icmp type echo-request` (ping) | `accept` | Permitir `ping` desde `cliente` hacia `srv-hmi` |
 | 4 | resto de tráfico `EXT` ↔ `LAN` | resto | cualquiera | `drop` (`policy drop`) | Descartar todo lo demás entre `EXT` y `LAN` |
 
-### B.2 Escribir las reglas y comprobar
+## B.2 Escribir las reglas y comprobar
 
-```bash
-sudo nft add chain inet practica forward '{ type filter hook forward priority 0 ; policy accept ; }'
+<img width="958" height="260" alt="image" src="https://github.com/user-attachments/assets/f3e1a1f0-b6a3-444f-a90d-850ed0898c2f" />
 
-sudo nft add rule inet practica forward ct state established,related accept
-sudo nft add rule inet practica forward ip saddr 203.0.113.50 ip daddr 10.0.20.20 tcp dport 8080 accept
-sudo nft add rule inet practica forward ip saddr 203.0.113.50 ip daddr 10.0.20.20 icmp type echo-request accept
 
-sudo nft add chain inet practica forward '{ policy drop ; }'
+### Pruebas desde cliente
 
-# Pruebas desde cliente
-curl -m 5 http://10.0.20.20:8080/
-ping -c 2 10.0.20.20
-nmap -Pn -p 22,8080 10.0.20.20
+<img width="537" height="54" alt="image" src="https://github.com/user-attachments/assets/83ea17aa-13f1-4cca-834c-0127d4ab7681" />
 
-# Inspección con handles
-sudo nft -a list chain inet practica forward
-```
 
-**Salida de `sudo nft -a list chain inet practica forward`:**
-```nft
-table inet practica {
-	chain forward { # handle 2
-		type filter hook forward priority filter; policy drop;
-		ct state established,related accept # handle 9
-		ip saddr 203.0.113.50 ip daddr 10.0.20.20 tcp dport 8080 accept # handle 10
-		ip saddr 203.0.113.50 ip daddr 10.0.20.20 icmp type echo-request accept # handle 11
-	}
-}
-```
+<img width="543" height="153" alt="image" src="https://github.com/user-attachments/assets/47ee8d77-0421-4072-9bbf-544a97ec53e6" />
 
-### B.3 Qué pasa si falta la regla de estado (`established,related`)
 
-Pasos en laboratorio:
-1. En `srv-hmi`: `sudo tcpdump -ni any tcp port 8080`
-2. En `dmz-vpn`: localizar el `handle` de la regla `ct state established,related accept` con `sudo nft -a list chain inet practica forward` y borrarla con `sudo nft delete rule inet practica forward handle <número>`.
-3. En `cliente`: `curl -m 5 http://10.0.20.20:8080/`
+<img width="618" height="175" alt="image" src="https://github.com/user-attachments/assets/4cad3b89-72e2-4927-af9a-8190aee06a0c" />
+
+
+<img width="662" height="219" alt="image" src="https://github.com/user-attachments/assets/12354fec-50b1-49f7-8205-02366d60581b" />
+
+
+## B.3 Qué pasa si falta la regla de estado (`established,related`)
+
+<img width="691" height="99" alt="image" src="https://github.com/user-attachments/assets/fe1efc81-c9dd-4ce4-8a32-4eae2da2d7c0" />
+
+
+<img width="790" height="193" alt="image" src="https://github.com/user-attachments/assets/2d149f3f-4e0f-4737-bf52-d76ef6332490" />
+
+
+<img width="567" height="47" alt="image" src="https://github.com/user-attachments/assets/71671195-cb41-43fe-8956-a2aa0f6f2dc1" />
+
+---
 
 **Respuestas:**
 * **¿Qué ve el cliente?** `curl` espera hasta agotar los 5 segundos (`-m 5`) y falla con *timeout* (`Operation timed out` / `Connection timed out`), sin recibir respuesta HTTP.
@@ -107,11 +99,8 @@ Pasos en laboratorio:
 * **¿Qué hace `srv-hmi` y por qué no llega la respuesta?** `srv-hmi` acepta el `SYN` y responde con `SYN-ACK`. Sin embargo, al pasar ese paquete de vuelta por `dmz-vpn` (`forward`), ya no coincide con la regla de ida (`saddr` ahora es `10.0.20.20` y `dport` es el puerto efímero del cliente), y al haberse borrado `ct state established,related accept`, la `policy drop` de `forward` descarta el `SYN-ACK`. Sin `SYN-ACK`, el `handshake` TCP nunca se completa.
 
 **Captura de `tcpdump` (ejemplo esperado):**
-```text
-IP 203.0.113.50.54322 > 10.0.20.20.8080: Flags [S], seq 123456789, win 64240, length 0
-IP 10.0.20.20.8080 > 203.0.113.50.54322: Flags [S.], seq 987654321, ack 123456790, win 65160, length 0
-IP 10.0.20.20.8080 > 203.0.113.50.54322: Flags [S.], seq 987654321, ack 123456790, win 65160, length 0
-```
+<img width="958" height="166" alt="image" src="https://github.com/user-attachments/assets/be555313-0d54-4425-9eb4-d5620726f196" />
+
 
 4. Restaurar la regla al principio de `forward`:
 ```bash
@@ -119,7 +108,7 @@ sudo nft insert rule inet practica forward ct state established,related accept
 curl -m 5 http://10.0.20.20:8080/
 ```
 
-### B.4 `DROP` frente a `REJECT`
+## B.4 `DROP` frente a `REJECT`
 
 ```bash
 # Pruebas (borrar la regla anterior entre prueba y prueba usando su handle)
