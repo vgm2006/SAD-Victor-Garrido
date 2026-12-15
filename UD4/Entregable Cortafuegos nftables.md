@@ -1,15 +1,10 @@
-# Práctica 4 · Cortafuegos con `nftables` (`input`, `forward`, persistencia y depuración)
-
-Topología de referencia:
-* **cliente:** `203.0.113.50`
-* **dmz-vpn:** `203.0.113.10` (interfaz de gestión `enp0s3`, red externa `enp0s8` / `EXT`, red interna `enp0s9` / `LAN`)
-* **srv-hmi:** `10.0.20.20`
+# Práctica 4 · Cortafuegos con nftables
 
 ---
 
-## Parte A · Cortafuegos del propio equipo (cadena `input`)
+# Parte A · Cortafuegos del propio equipo (cadena input)
 
-### A.1 Tabla de reglas
+## A.1 Tabla de reglas
 
 | # | Origen | Protocolo / puerto | Acción | Motivo |
 | :--- | :--- | :--- | :--- | :--- |
@@ -20,49 +15,35 @@ Topología de referencia:
 | 5 | cualquiera | `udp` puerto `1194` (OpenVPN) | `accept` | Mantener operativo el servicio OpenVPN de la Práctica 2 |
 
 
-### A.2 Escribir las reglas y pregunta de comprobación
+## A.2 Escribir las reglas y pregunta de comprobación
 
-```bash
-sudo nft flush ruleset
-sudo nft add table inet practica
-sudo nft add chain inet practica input '{ type filter hook input priority 0 ; policy accept ; }'
+### Preparar la tabla y cadena Input en modo accept
 
-# Reglas de la tabla
-sudo nft add rule inet practica input ct state established,related accept
-sudo nft add rule inet practica input iifname "enp0s3" accept
-sudo nft add rule inet practica input ip saddr 203.0.113.50 tcp dport 22 accept
-sudo nft add rule inet practica input icmp type echo-request accept
-sudo nft add rule inet practica input udp dport 1194 accept
+<img width="919" height="161" alt="image" src="https://github.com/user-attachments/assets/435ffc20-90cd-4070-94d4-e41d47efa1d0" />
 
-# Cambiar política por defecto a drop al final
-sudo nft add chain inet practica input '{ policy drop ; }'
-sudo nft -a list ruleset
-```
 
+### Reglas de la tabla
+
+<img width="786" height="257" alt="image" src="https://github.com/user-attachments/assets/f5aebbc4-fd1a-4efe-bb6e-816ab51b9e10" />
+
+
+### Cambiar política por defecto a drop al final
+
+<img width="618" height="194" alt="image" src="https://github.com/user-attachments/assets/774c8355-dbd9-4567-be7d-160522ea0f20" />
+
+---
 **Pregunta de comprobación — ¿Qué habría pasado si hubieras puesto `policy drop` antes de la regla 2?**  
 Si pones `policy drop` antes de añadir la regla de `enp0s3` (y de `established,related` o SSH), cualquier paquete nuevo que no coincida con las reglas ya cargadas en ese momento se descartaría. Si estabas conectado por SSH a través de una interfaz distinta a `enp0s3` o la regla de gestión aún no existía, **perderías el acceso remoto al equipo** y te quedarías bloqueado.
 
-### A.3 Comprobaciones desde `cliente`
+### A.3 Comprobaciones desde cliente
 
-```bash
-ping -c 2 203.0.113.10
-nmap -Pn -p 22,80,1194 203.0.113.10
-ssh <usuario>@203.0.113.10
-```
+<img width="790" height="600" alt="image" src="https://github.com/user-attachments/assets/81bb8434-25d8-42e3-b5bb-587cfac80f52" />
 
 | Prueba | Resultado esperado | Resultado obtenido |
 | :--- | :--- | :--- |
 | `ping` | 2 paquetes enviados, 2 recibidos (`0% packet loss`), respuesta ICMP echo-reply | Responde con `0% packet loss` |
 | `ssh` (`22/tcp`) | Conexión establecida desde `203.0.113.50` (`open` en `nmap`) | Acceso SSH funcional desde `cliente` |
 | puerto `80` (`80/tcp`) | Descartado silenciosamente por `policy drop` (`filtered` en `nmap`) | `80/tcp filtered http` |
-
-**Salida de `nmap` (ejemplo esperado):**
-```text
-PORT     STATE    SERVICE
-22/tcp   open     ssh
-80/tcp   filtered http
-1194/tcp open|filtered openvpn
-```
 
 **¿Qué significa `filtered` en `nmap`?**  
 Significa que `nmap` no puede determinar si el puerto está abierto o cerrado porque los paquetes sondeados no reciben respuesta (o reciben un mensaje de error de filtrado) debido a que un cortafuegos o regla de red está bloqueando o descartando el tráfico.
