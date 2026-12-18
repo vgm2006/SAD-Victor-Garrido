@@ -110,21 +110,28 @@ curl -m 5 http://10.0.20.20:8080/
 
 ## B.4 `DROP` frente a `REJECT`
 
-```bash
+
 # Pruebas (borrar la regla anterior entre prueba y prueba usando su handle)
-sudo nft add rule inet practica forward ip saddr 203.0.113.50 ip daddr 10.0.20.20 tcp dport 22 drop
-sudo nft add rule inet practica forward ip saddr 203.0.113.50 ip daddr 10.0.20.20 tcp dport 22 reject
-sudo nft add rule inet practica forward ip saddr 203.0.113.50 ip daddr 10.0.20.20 tcp dport 22 reject with tcp reset
+`sudo nft add rule inet practica forward ip saddr 203.0.113.50 ip daddr 10.0.20.20 tcp dport 22 drop`
+
+<img width="664" height="442" alt="image" src="https://github.com/user-attachments/assets/a255c1c8-a22e-4297-95a6-150cd96abbe2" />
+
+
+`sudo nft add rule inet practica forward ip saddr 203.0.113.50 ip daddr 10.0.20.20 tcp dport 22 reject`
+`sudo nft add rule inet practica forward ip saddr 203.0.113.50 ip daddr 10.0.20.20 tcp dport 22 reject with tcp reset`
+
+<img width="791" height="440" alt="image" src="https://github.com/user-attachments/assets/2a8ab2a1-25fc-490f-96fc-dc27740d3ff7" />
+
+
 
 # Comandos ejecutados desde cliente
-time curl -m 5 http://10.0.20.20:22/
-nmap -Pn -p 22 10.0.20.20
-```
+`time curl -m 5 http://10.0.20.20:22/`
+`nmap -Pn -p 22 10.0.20.20`
 
 | Acción | `curl`: ¿cuánto tarda? ¿qué error? | `nmap`: estado del puerto |
 | :--- | :--- | :--- |
 | `drop` | Tarda el máximo del timeout (`~5.0 s` con `-m 5`) y falla por **tiempo agotado** (`Operation timed out` / `Connection timed out`). | `filtered` |
-| `reject` | Responde **inmediatamente** (`< 0.1 s`) con error de **destino/administrativamente prohibido** (`No route to host` / `Connection refused` según ICMP/tipo de reject). | `filtered` |
+| `reject` | Responde **inmediatamente** (`< 0.1 s`) con error de **destino/administrativamente prohibido** (`No route to host` / `Connection refused` según ICMP/tipo de reject). | `closed` |
 | `reject with tcp reset` | Responde **inmediatamente** (`< 0.1 s`) con **conexión rechazada** (`Connection refused`) al recibir un paquete `TCP RST`. | `closed` |
 
 **¿Cuál elegirías hacia Internet y cuál hacia los usuarios de la LAN?**
@@ -133,17 +140,13 @@ nmap -Pn -p 22 10.0.20.20
 
 ### B.5 Contadores y registro
 
-```bash
-sudo nft add rule inet practica forward limit rate 5/minute log prefix '"FW-DROP-FWD: "' counter
-nmap -Pn -p 20-30 10.0.20.20
-sudo journalctl -k | grep FW-DROP
-sudo nft list chain inet practica forward
-```
 
-**Línea de registro de ejemplo:**
-```text
-Dec 14 16:20:01 dmz-vpn kernel: FW-DROP-FWD: IN=enp0s8 OUT=enp0s9 MAC=... SRC=203.0.113.50 DST=10.0.20.20 LEN=44 TOS=0x00 PREC=0x00 TTL=63 ID=12345 PROTO=TCP SPT=45678 DPT=22 WINDOW=1024 RES=0x00 SYN URGP=0
-```
+<img width="772" height="18" alt="image" src="https://github.com/user-attachments/assets/1b74f6b3-294e-4529-a669-c6a417ca457d" />
+
+<img width="664" height="418" alt="image" src="https://github.com/user-attachments/assets/3f754600-3aaa-45bd-8718-d9fdde88ef6b" />
+
+<img width="1275" height="498" alt="image" src="https://github.com/user-attachments/assets/842a70cd-b4b9-44b3-8e51-a1cff2a8108d" />
+
 
 **Explicación de campos y contador:**
 * **`IN`:** interfaz de entrada por la que llegó el paquete al cortafuegos (p. ej., `enp0s8`).
@@ -160,49 +163,36 @@ Dec 14 16:20:01 dmz-vpn kernel: FW-DROP-FWD: IN=enp0s8 OUT=enp0s9 MAC=... SRC=20
 
 ### C.1 Archivo `~/practica4.nft`
 
-```nft
-#!/usr/sbin/nft -f
-flush ruleset
+`sudo nano ~/practica4.nft`
 
-table inet practica {
-  chain input {
-    type filter hook input priority 0; policy drop;
-    ct state established,related accept
-    iifname "enp0s3" accept
-    ip saddr 203.0.113.50 tcp dport 22 accept
-    icmp type echo-request accept
-    udp dport 1194 accept
-  }
-
-  chain forward {
-    type filter hook forward priority 0; policy drop;
-    ct state established,related accept
-    ip saddr 203.0.113.50 ip daddr 10.0.20.20 tcp dport 8080 accept
-    ip saddr 203.0.113.50 ip daddr 10.0.20.20 icmp type echo-request accept
-  }
-}
-```
+<img width="689" height="387" alt="image" src="https://github.com/user-attachments/assets/c1f30779-59ce-48c3-bb69-3730f426090f" />
 
 ### C.2–C.4 Validación, error provocado y carga
 
-```bash
-# Comprobar sintaxis sin aplicar
-sudo nft -c -f ~/practica4.nft
 
-# Cargar reglas
-sudo nft -f ~/practica4.nft
+## Comprobar sintaxis sin aplicar
+`sudo nft -c -f ~/practica4.nft`
+<img width="445" height="41" alt="image" src="https://github.com/user-attachments/assets/4798f189-1d9e-4c30-b50e-777334d2f342" />
 
-# Pruebas de Parte A y Parte B
-ssh <usuario>@203.0.113.10 "echo ok"
-curl -m 5 http://10.0.20.20:8080/
-```
 
-**Error provocado a propósito (ejemplo con `acceppt` en lugar de `accept`):**
-```text
-/home/usuario/practica4.nft:10:36-42: Error: syntax error, unexpected junk
-    ip saddr 203.0.113.50 tcp dport 22 acceppt
-                                       ^^^^^^^
-```
+## Cargar reglas
+`sudo nft -f ~/practica4.nft`
+<img width="419" height="41" alt="image" src="https://github.com/user-attachments/assets/521b1a7a-b9e3-4a41-837a-87356a6bac5b" />
+
+
+## Pruebas de Parte A y Parte B
+`ssh <usuario>@203.0.113.10 "echo ok"`
+<img width="540" height="67" alt="image" src="https://github.com/user-attachments/assets/63635da1-2694-4b71-bd6d-b90c6cf4bbf2" />
+
+
+`curl -m 5 http://10.0.20.20:8080/`
+<img width="538" height="178" alt="image" src="https://github.com/user-attachments/assets/23f687a7-c038-4171-a94a-6ce81e9ecf3e" />
+
+
+
+**Error provocado a propósito (ejemplo con `acept` en lugar de `accept`):**
+<img width="817" height="401" alt="image" src="https://github.com/user-attachments/assets/55cae5b3-8b3e-4bd4-aa09-6bcab79e8cd0" />
+
 
 **¿Qué ventaja tiene cargar el fichero entero frente a ir añadiendo reglas una a una?**  
 Garantiza una **aplicación atómica, ordenada y reproducible** de todo el conjunto de reglas (`flush ruleset` seguido de la carga completa), evita estados intermedios inseguros o errores de orden si algo falla a mitad de ejecución, permite validar la sintaxis previamente con `nft -c` y facilita el control de versiones (como en Git) y la persistencia tras reinicios.
